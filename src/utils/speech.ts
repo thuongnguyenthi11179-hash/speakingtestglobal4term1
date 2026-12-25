@@ -9,6 +9,7 @@ const aiTtsCache = new Map<string, string>();
 const aiTtsInflight = new Map<string, Promise<string | null>>();
 let activeAiAudio: HTMLAudioElement | null = null;
 let currentSpeakToken = 0;
+let aiTtsCooldownUntil = 0;
 
 function loadVoices(): SpeechSynthesisVoice[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
@@ -61,13 +62,16 @@ async function fetchFriendlyAiVoiceUrl(text: string): Promise<string | null> {
   const cached = aiTtsCache.get(key);
   if (cached) return cached;
 
+  // If server TTS recently hit quota/rate-limit, fall back immediately without lag
+  if (Date.now() < aiTtsCooldownUntil) return null;
+
   const inflight = aiTtsInflight.get(key);
   if (inflight) return inflight;
 
   const promise = (async (): Promise<string | null> => {
     try {
       const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 7500);
+      const timeout = window.setTimeout(() => controller.abort(), 5000);
       const res = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -76,7 +80,12 @@ async function fetchFriendlyAiVoiceUrl(text: string): Promise<string | null> {
       });
       window.clearTimeout(timeout);
 
-      if (!res.ok) return null;
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 502 || res.status === 503) {
+          aiTtsCooldownUntil = Date.now() + 45_000;
+        }
+        return null;
+      }
       const contentType = res.headers.get('content-type') || '';
       if (!contentType.startsWith('audio/')) return null;
 
