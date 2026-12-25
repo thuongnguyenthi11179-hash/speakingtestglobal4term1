@@ -1,0 +1,6 @@
+{
+  "name": "Speaking Test 4 - Tiếng Anh Lớp 4",
+  "description": "Ứng dụng kiểm tra kỹ năng nói Tiếng Anh lớp 4 (Global Success - Học kỳ 1) với giao diện bảng câu hỏi từ PPT, đếm ngược 10 giây, thu âm, nghe mẫu và chấm điểm.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
