@@ -57,10 +57,16 @@ export const ApiSettingsButton: React.FC<ApiSettingsButtonProps> = ({
               </span>
             )}
           </span>
-          {/* Always visible red CTA per AI_INSTRUCTIONS.md Section 2 */}
-          <span className="text-[10px] sm:text-[11px] font-bold text-rose-600 group-hover:text-rose-700 whitespace-nowrap">
-            Lấy API key để sử dụng app
-          </span>
+          {/* Status / Red CTA */}
+          {hasApiKey ? (
+            <span className="text-[10px] sm:text-[11px] font-bold text-emerald-700 whitespace-nowrap">
+              AI đã sẵn sàng · Đổi key nếu cần
+            </span>
+          ) : (
+            <span className="text-[10px] sm:text-[11px] font-bold text-rose-600 group-hover:text-rose-700 whitespace-nowrap">
+              Lấy API key để sử dụng app
+            </span>
+          )}
         </span>
       </button>
     </div>

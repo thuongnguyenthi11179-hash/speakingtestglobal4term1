@@ -19,6 +19,7 @@ import { GEMINI_MODELS, testGeminiApiKey } from '../services/geminiService';
 interface ApiSettingsModalProps {
   open: boolean;
   isMandatory: boolean;
+  serverKeyReady: boolean;
   apiKey: string;
   selectedModel: GeminiModelId;
   onSave: (apiKey: string, model: GeminiModelId) => void;
@@ -30,6 +31,7 @@ interface ApiSettingsModalProps {
 export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({
   open,
   isMandatory,
+  serverKeyReady,
   apiKey,
   selectedModel,
   onSave,
@@ -57,7 +59,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({
 
   const handleTest = async () => {
     const clean = draftKey.trim();
-    if (!clean) {
+    if (!clean && !serverKeyReady) {
       setTestResult({ type: 'error', message: 'Vui lòng dán Gemini API Key trước khi kiểm tra.' });
       return;
     }
@@ -68,7 +70,9 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({
     if (res.ok) {
       setTestResult({
         type: 'success',
-        message: `Kết nối thành công! Đang phản hồi tốt với model ${res.modelUsed}.`,
+        message: clean
+          ? `Kết nối thành công với API Key cá nhân! Model phản hồi: ${res.modelUsed}.`
+          : `Kết nối thành công với AI mặc định của ứng dụng! Model phản hồi: ${res.modelUsed}.`,
       });
     } else {
       setTestResult({
@@ -81,7 +85,7 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = draftKey.trim();
-    if (!clean) {
+    if (!clean && !serverKeyReady) {
       setTestResult({
         type: 'error',
         message: 'Vui lòng nhập Gemini API Key để kích hoạt trợ lý chấm nói AI.',
@@ -134,8 +138,24 @@ export const ApiSettingsModal: React.FC<ApiSettingsModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
+          {/* Server key ready banner */}
+          {serverKeyReady && !apiKey && (
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm text-emerald-900">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-emerald-800">
+                  Ứng dụng đã tích hợp sẵn API Key mặc định — Không cần nhập Key vẫn dùng ngay!
+                </div>
+                <p className="text-xs text-emerald-800/90 mt-0.5">
+                  Bạn chỉ cần chọn Model AI bên dưới rồi đóng lại. Nếu muốn dùng hạn mức riêng khi
+                  nhiều học sinh truy cập cùng lúc, bạn vẫn có thể nhập API Key cá nhân.
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* Mandatory notice when missing key */}
-          {isMandatory && (
+          {isMandatory && !serverKeyReady && (
             <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-start gap-2.5 text-xs sm:text-sm text-rose-900">
               <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
               <div>

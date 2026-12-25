@@ -63,6 +63,7 @@ interface SpeakingStageProps {
   timeLimitSec: number;
   speechRate: number;
   apiKey: string;
+  serverKeyReady: boolean;
   selectedModel: GeminiModelId;
   sfxEnabled: boolean;
   onChangeIndex: (newIndex: number) => void;
@@ -96,6 +97,7 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
   timeLimitSec,
   speechRate,
   apiKey,
+  serverKeyReady,
   selectedModel,
   sfxEnabled,
   onChangeIndex,
@@ -449,7 +451,7 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
   };
 
   const handleRunAiEvaluation = async (preservePreviousSteps = false) => {
-    if (!apiKey.trim()) {
+    if (!apiKey.trim() && !serverKeyReady) {
       onOpenSettings();
       return;
     }
@@ -627,7 +629,7 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
         {/* Top-Right: Always-visible Settings (API Key) + Home Button */}
         <div className="order-2 lg:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
           <ApiSettingsButton
-            hasApiKey={Boolean(apiKey)}
+            hasApiKey={Boolean(apiKey.trim()) || serverKeyReady}
             selectedModel={selectedModel}
             sfxEnabled={sfxEnabled}
             compact

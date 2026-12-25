@@ -18,6 +18,7 @@ import { ApiSettingsModal } from './components/ApiSettingsModal';
 import { initSpeechVoices, stopSpeaking } from './utils/speech';
 import { playCelebrationSfx } from './utils/soundFx';
 import {
+  checkServerKeyConfigured,
   getStoredApiKey,
   getStoredModel,
   setStoredApiKey,
@@ -91,11 +92,11 @@ export default function App() {
   const [autoSpeak, setAutoSpeak] = useState<boolean>(true);
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(() => loadSfxPreference());
 
-  // Gemini API Key & Model State (AI_INSTRUCTIONS.md)
+  // Gemini API Key & Model State (supports built-in server proxy + optional personal key)
   const [apiKey, setApiKey] = useState<string>(() => getStoredApiKey());
   const [selectedModel, setSelectedModel] = useState<GeminiModelId>(() => getStoredModel());
-  const [offlineDismissed, setOfflineDismissed] = useState<boolean>(false);
-  const [settingsOpen, setSettingsOpen] = useState<boolean>(() => !getStoredApiKey());
+  const [serverKeyReady, setServerKeyReady] = useState<boolean>(true);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
 
   // Active test session state
   const [activeQuestions, setActiveQuestions] = useState<SpeakingQuestion[]>(QUESTIONS);
@@ -107,9 +108,12 @@ export default function App() {
   const [history, setHistory] = useState<SavedSessionRecord[]>(() => loadHistory());
   const [bgLoadError, setBgLoadError] = useState<boolean>(false);
 
-  // Pre-warm Chrome SpeechSynthesis voices
+  // Pre-warm Chrome SpeechSynthesis voices & verify server AI proxy status
   useEffect(() => {
     initSpeechVoices();
+    checkServerKeyConfigured().then((ok) => {
+      setServerKeyReady(ok);
+    });
   }, []);
 
   // Total elapsed test time ticker while in 'test' screen
@@ -144,7 +148,6 @@ export default function App() {
     setSelectedModel(newModel);
     setStoredApiKey(newKey);
     setStoredModel(newModel);
-    setOfflineDismissed(false);
   };
 
   const handleClearApiKey = () => {
@@ -304,7 +307,7 @@ export default function App() {
     setScreen('home');
   };
 
-  const isMandatoryKeyModal = !apiKey.trim() && !offlineDismissed;
+  const hasActiveAi = Boolean(apiKey.trim()) || serverKeyReady;
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden bg-gradient-to-b from-[#38BDF8] via-[#7DD3FC] to-[#86EFAC]">
@@ -335,7 +338,7 @@ export default function App() {
             selectedUnit={selectedUnit}
             autoSpeak={autoSpeak}
             history={history}
-            hasApiKey={Boolean(apiKey)}
+            hasApiKey={hasActiveAi}
             selectedModel={selectedModel}
             sfxEnabled={sfxEnabled}
             onStudentNameChange={setStudentName}
@@ -366,6 +369,7 @@ export default function App() {
             timeLimitSec={timeLimitSec}
             speechRate={speechRate}
             apiKey={apiKey}
+            serverKeyReady={serverKeyReady}
             selectedModel={selectedModel}
             sfxEnabled={sfxEnabled}
             onChangeIndex={setCurrentIndex}
@@ -385,6 +389,7 @@ export default function App() {
             results={results}
             totalSeconds={totalSeconds}
             apiKey={apiKey}
+            serverKeyReady={serverKeyReady}
             selectedModel={selectedModel}
             sfxEnabled={sfxEnabled}
             aiSummary={aiSummary}
@@ -398,18 +403,15 @@ export default function App() {
         )}
       </div>
 
-      {/* Gemini Model & API Key Settings Modal (AI_INSTRUCTIONS.md) */}
+      {/* Gemini Model & API Key Settings Modal */}
       <ApiSettingsModal
-        open={settingsOpen || isMandatoryKeyModal}
-        isMandatory={isMandatoryKeyModal}
+        open={settingsOpen}
+        isMandatory={false}
+        serverKeyReady={serverKeyReady}
         apiKey={apiKey}
         selectedModel={selectedModel}
         onSave={handleSaveApiSettings}
         onClearKey={handleClearApiKey}
-        onContinueOffline={() => {
-          setOfflineDismissed(true);
-          setSettingsOpen(false);
-        }}
         onClose={() => setSettingsOpen(false)}
       />
     </div>

@@ -32,6 +32,7 @@ interface SummaryBoardProps {
   results: Record<number, QuestionResult>;
   totalSeconds: number;
   apiKey: string;
+  serverKeyReady: boolean;
   selectedModel: GeminiModelId;
   sfxEnabled: boolean;
   aiSummary: string;
@@ -50,6 +51,7 @@ export const SummaryBoard: React.FC<SummaryBoardProps> = ({
   results,
   totalSeconds,
   apiKey,
+  serverKeyReady,
   selectedModel,
   sfxEnabled,
   aiSummary,
@@ -143,7 +145,7 @@ export const SummaryBoard: React.FC<SummaryBoardProps> = ({
   };
 
   const handleGenerateAiSummary = async () => {
-    if (!apiKey.trim()) {
+    if (!apiKey.trim() && !serverKeyReady) {
       onOpenSettings();
       return;
     }
@@ -171,7 +173,7 @@ export const SummaryBoard: React.FC<SummaryBoardProps> = ({
       {/* Persistent Header Bar */}
       <div className="w-full flex items-center justify-end no-print">
         <ApiSettingsButton
-          hasApiKey={Boolean(apiKey)}
+          hasApiKey={Boolean(apiKey.trim()) || serverKeyReady}
           selectedModel={selectedModel}
           sfxEnabled={sfxEnabled}
           onOpenSettings={onOpenSettings}

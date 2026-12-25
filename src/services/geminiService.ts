@@ -61,6 +61,12 @@ export const FALLBACK_SEQUENCE: GeminiModelId[] = [
   'gemini-2.5-flash',
 ];
 
+// Additional newer model fallbacks if older preview/2.5 names are retired on an account
+const EXTENDED_SAFETY_MODELS: string[] = [
+  'gemini-3.1-pro-preview',
+  'gemini-3.5-flash-lite',
+];
+
 export function getStoredApiKey(): string {
   try {
     const localKey = localStorage.getItem(STORAGE_API_KEY)?.trim();
@@ -106,9 +112,23 @@ export function setStoredModel(model: GeminiModelId): void {
   }
 }
 
-export function getOrderedFallbackModels(preferred: GeminiModelId): GeminiModelId[] {
-  const unique: GeminiModelId[] = [preferred];
+export async function checkServerKeyConfigured(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/gemini', { method: 'GET' });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { configured?: boolean };
+    return Boolean(data?.configured);
+  } catch {
+    return false;
+  }
+}
+
+export function getOrderedFallbackModels(preferred: GeminiModelId): string[] {
+  const unique: string[] = [preferred];
   for (const m of FALLBACK_SEQUENCE) {
+    if (!unique.includes(m)) unique.push(m);
+  }
+  for (const m of EXTENDED_SAFETY_MODELS) {
     if (!unique.includes(m)) unique.push(m);
   }
   return unique;
@@ -155,18 +175,51 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+/**
+ * Calls Gemini directly if the user provided a custom API key in Settings,
+ * or transparently routes through the Vercel serverless proxy (/api/gemini)
+ * using the built-in server GEMINI_API_KEY so end users don't need any key!
+ */
+async function generateTextWithKeyOrProxy(params: {
+  apiKey: string;
+  model: string;
+  contents: unknown;
+}): Promise<string> {
+  const cleanKey = params.apiKey.trim();
+
+  if (cleanKey) {
+    const ai = new GoogleGenAI({ apiKey: cleanKey });
+    const response = await ai.models.generateContent({
+      model: params.model,
+      contents: params.contents as Parameters<typeof ai.models.generateContent>[0]['contents'],
+    });
+    return response.text || '';
+  }
+
+  // Zero-key mode: call secure Vercel Serverless Function /api/gemini
+  const res = await fetch('/api/gemini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: params.model,
+      contents: params.contents,
+    }),
+  });
+
+  const payload = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+  if (!res.ok) {
+    throw new Error(payload.error || `${res.status} ${res.statusText}`);
+  }
+  return payload.text || '';
+}
+
 async function callWithFallback<T>(params: {
   apiKey: string;
   preferredModel: GeminiModelId;
-  onModelTrying?: (model: GeminiModelId, attemptIndex: number) => void;
-  execute: (ai: GoogleGenAI, model: GeminiModelId) => Promise<T>;
-}): Promise<{ data: T; modelUsed: GeminiModelId }> {
+  onModelTrying?: (model: string, attemptIndex: number) => void;
+  execute: (callModel: (contents: unknown) => Promise<string>, model: string) => Promise<T>;
+}): Promise<{ data: T; modelUsed: string }> {
   const { apiKey, preferredModel, onModelTrying, execute } = params;
-  if (!apiKey.trim()) {
-    throw new Error('API_KEY_MISSING: Chưa nhập Gemini API Key.');
-  }
-
-  const ai = new GoogleGenAI({ apiKey: apiKey.trim() });
   const models = getOrderedFallbackModels(preferredModel);
   const errors: string[] = [];
 
@@ -174,32 +227,35 @@ async function callWithFallback<T>(params: {
     const model = models[i];
     onModelTrying?.(model, i);
     try {
-      const data = await execute(ai, model);
+      const data = await execute(
+        (contents) => generateTextWithKeyOrProxy({ apiKey, model, contents }),
+        model
+      );
       return { data, modelUsed: model };
     } catch (err) {
       const rawMsg = extractRawErrorMessage(err);
       errors.push(`[${model}] ${rawMsg}`);
+      // Stop immediately if server key is missing and user provided no key
+      if (rawMsg.includes('SERVER_API_KEY_MISSING')) {
+        throw new Error(rawMsg);
+      }
     }
   }
 
-  // All models failed -> surface the exact verbatim API error from the last attempt & summary
   throw new Error(errors[errors.length - 1] || 'Tất cả các model AI đều thất bại.');
 }
 
 export async function testGeminiApiKey(
   apiKey: string,
   preferredModel: GeminiModelId
-): Promise<{ ok: true; modelUsed: GeminiModelId } | { ok: false; error: string }> {
+): Promise<{ ok: true; modelUsed: string } | { ok: false; error: string }> {
   try {
     const res = await callWithFallback({
       apiKey,
       preferredModel,
-      execute: async (ai, model) => {
-        const response = await ai.models.generateContent({
-          model,
-          contents: 'Reply with exact word: OK',
-        });
-        return response.text || 'OK';
+      execute: async (callModel) => {
+        const text = await callModel('Reply with exact word: OK');
+        return text || 'OK';
       },
     });
     return { ok: true, modelUsed: res.modelUsed };
@@ -234,14 +290,6 @@ export interface RunPipelineOutcome {
   error?: string;
 }
 
-/**
- * 3-Step AI Speaking Evaluation Pipeline with per-step retry & automatic model fallback.
- * Strictly follows AI_INSTRUCTIONS.md:
- * - Preserves results of previously succeeded steps on retry.
- * - Immediately retries a failing step with the next model in FALLBACK_SEQUENCE.
- * - If all models fail on any step, marks that step and all remaining pending steps as
- *   "stopped" ("Đã dừng do lỗi") and returns the verbatim API error.
- */
 export async function runSpeakingEvaluationPipeline(
   params: RunPipelineParams
 ): Promise<RunPipelineOutcome> {
@@ -284,7 +332,7 @@ export async function runSpeakingEvaluationPipeline(
     onStepsUpdate(next);
   };
 
-  const markRunning = (key: PipelineStepKey, model: GeminiModelId, attemptIdx: number) => {
+  const markRunning = (key: PipelineStepKey, model: string, attemptIdx: number) => {
     emitSteps(
       steps.map((s) =>
         s.key === key
@@ -303,7 +351,7 @@ export async function runSpeakingEvaluationPipeline(
     );
   };
 
-  const markDone = (key: PipelineStepKey, model: GeminiModelId, note?: string) => {
+  const markDone = (key: PipelineStepKey, model: string, note?: string) => {
     emitSteps(
       steps.map((s) =>
         s.key === key ? { ...s, status: 'done', modelUsed: model, note, error: undefined } : s
@@ -350,18 +398,16 @@ export async function runSpeakingEvaluationPipeline(
           apiKey,
           preferredModel,
           onModelTrying: (m, i) => markRunning('transcribe', m, i),
-          execute: async (ai, model) => {
-            const response = await ai.models.generateContent({
-              model,
-              contents: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: base64Audio,
-                  },
+          execute: async (callModel) => {
+            const text = await callModel([
+              {
+                inlineData: {
+                  mimeType,
+                  data: base64Audio,
                 },
-                {
-                  text: `You are an English teacher listening to a Vietnamese Grade 4 student answering a speaking test question.
+              },
+              {
+                text: `You are an English teacher listening to a Vietnamese Grade 4 student answering a speaking test question.
 Question asked: "${question.question}"
 Expected answer structure: "${question.structureHint}"
 Typed draft (may be empty or inaccurate): "${typedAnswer.trim()}"
@@ -372,11 +418,10 @@ Return STRICT JSON only:
   "transcript": "exact English words spoken by student",
   "audioClarityNote": "short Vietnamese note about audio clarity & pronunciation impression (max 15 words)"
 }`,
-                },
-              ],
-            });
+              },
+            ]);
             return parseJsonResponse<{ transcript: string; audioClarityNote: string }>(
-              response.text || '{}'
+              text || '{}'
             );
           },
         });
@@ -392,7 +437,6 @@ Return STRICT JSON only:
         cache.modelsUsed.transcribe = step1.modelUsed;
         markDone('transcribe', step1.modelUsed, cache.audioClarityNote);
       } else {
-        // Text-only answer: quick validation / normalization via Step 1
         const cleanTyped = typedAnswer.trim();
         if (!cleanTyped) {
           throw new Error('Chưa có file thu âm hoặc nội dung câu trả lời để AI chấm.');
@@ -401,19 +445,18 @@ Return STRICT JSON only:
           apiKey,
           preferredModel,
           onModelTrying: (m, i) => markRunning('transcribe', m, i),
-          execute: async (ai, model) => {
-            const response = await ai.models.generateContent({
-              model,
-              contents: `Normalize whitespace/punctuation of this Grade 4 English speaking answer without fixing the student's grammar mistakes.
+          execute: async (callModel) => {
+            const text = await callModel(
+              `Normalize whitespace/punctuation of this Grade 4 English speaking answer without fixing the student's grammar mistakes.
 Student text: "${cleanTyped}"
 Return STRICT JSON only:
 {
   "transcript": "normalized student text",
   "audioClarityNote": "Chấm từ nội dung văn bản đã nhập"
-}`,
-            });
+}`
+            );
             return parseJsonResponse<{ transcript: string; audioClarityNote: string }>(
-              response.text || '{}'
+              text || '{}'
             );
           },
         });
@@ -436,10 +479,9 @@ Return STRICT JSON only:
         apiKey,
         preferredModel,
         onModelTrying: (m, i) => markRunning('grade', m, i),
-        execute: async (ai, model) => {
-          const response = await ai.models.generateContent({
-            model,
-            contents: `You are grading a Vietnamese Grade 4 English Speaking Test (Global Success HK1 - ${question.unit}: ${question.unitTitle}).
+        execute: async (callModel) => {
+          const text = await callModel(
+            `You are grading a Vietnamese Grade 4 English Speaking Test (Global Success HK1 - ${question.unit}: ${question.unitTitle}).
 Question: "${question.question}"
 Personal open-ended question?: ${question.isPersonal ? 'YES (accept any sensible personal answer fitting the structure)' : 'NO (must match the picture answer accurately)'}
 Model Answer: "${question.modelAnswer}"
@@ -460,11 +502,9 @@ Return STRICT JSON only:
     "pronunciation": integer 0-10
   },
   "shortFeedback": "1 concise Vietnamese sentence summarizing why it passed or needs work"
-}`,
-          });
-          return parseJsonResponse<NonNullable<PartialPipelineCache['gradeData']>>(
-            response.text || '{}'
+}`
           );
+          return parseJsonResponse<NonNullable<PartialPipelineCache['gradeData']>>(text || '{}');
         },
       });
 
@@ -514,10 +554,9 @@ Return STRICT JSON only:
         apiKey,
         preferredModel,
         onModelTrying: (m, i) => markRunning('coach', m, i),
-        execute: async (ai, model) => {
-          const response = await ai.models.generateContent({
-            model,
-            contents: `You are a warm, friendly Grade 4 English coach for Vietnamese kids.
+        execute: async (callModel) => {
+          const text = await callModel(
+            `You are a warm, friendly Grade 4 English coach for Vietnamese kids.
 Question: "${question.question}"
 Student said: "${cache.transcript}"
 Model Answer: "${question.modelAnswer}"
@@ -529,11 +568,9 @@ Return STRICT JSON only:
   "encouragement": "1-2 friendly Vietnamese sentences praising effort and guiding improvement",
   "pronunciationTips": ["up to 2 short practical tips in Vietnamese with easy phonetic hints, e.g. 'Từ thirty đọc rõ âm /θ/ và kéo nhẹ âm ơ: thơ-ti'"],
   "improvedSentence": "best natural Grade-4 English sentence for this student"
-}`,
-          });
-          return parseJsonResponse<NonNullable<PartialPipelineCache['coachData']>>(
-            response.text || '{}'
+}`
           );
+          return parseJsonResponse<NonNullable<PartialPipelineCache['coachData']>>(text || '{}');
         },
       });
 
@@ -578,7 +615,7 @@ export async function generateSessionAiSummary(params: {
   className: string;
   questions: SpeakingQuestion[];
   results: Record<number, QuestionResult>;
-}): Promise<{ ok: true; summary: string; modelUsed: GeminiModelId } | { ok: false; error: string }> {
+}): Promise<{ ok: true; summary: string; modelUsed: string } | { ok: false; error: string }> {
   const { apiKey, preferredModel, studentName, className, questions, results } = params;
   const correct = questions.filter((q) => results[q.id]?.grade === 'correct').length;
   const incorrectList = questions
@@ -606,10 +643,9 @@ export async function generateSessionAiSummary(params: {
     const res = await callWithFallback({
       apiKey,
       preferredModel,
-      execute: async (ai, model) => {
-        const response = await ai.models.generateContent({
-          model,
-          contents: `Bạn là giáo viên Tiếng Anh tiểu học tại Việt Nam (chương trình Global Success lớp 4 - Học kỳ 1).
+      execute: async (callModel) => {
+        const text = await callModel(
+          `Bạn là giáo viên Tiếng Anh tiểu học tại Việt Nam (chương trình Global Success lớp 4 - Học kỳ 1).
 Hãy viết một đoạn nhận xét tổng kết ngắn gọn (4–5 câu tiếng Việt ấm áp, tích cực, chuyên nghiệp để gửi cho phụ huynh và in vào phiếu điểm).
 Thông tin bài thi:
 - Học sinh: ${studentName || 'Học sinh lớp 4'} ${className ? `(Lớp ${className})` : ''}
@@ -618,9 +654,9 @@ Thông tin bài thi:
 - Một số câu cần ôn lại:
 ${incorrectList || 'Không có câu sai nổi bật.'}
 
-Yêu cầu: Nêu rõ điểm mạnh (Unit nào tốt), điểm cần luyện thêm ở nhà (mẫu câu/Unit nào), và 1 lời động viên cho con. Không dùng markdown phức tạp, trả về văn bản thuần gọn đẹp.`,
-        });
-        return (response.text || '').trim();
+Yêu cầu: Nêu rõ điểm mạnh (Unit nào tốt), điểm cần luyện thêm ở nhà (mẫu câu/Unit nào), và 1 lời động viên cho con. Không dùng markdown phức tạp, trả về văn bản thuần gọn đẹp.`
+        );
+        return (text || '').trim();
       },
     });
     return { ok: true, summary: res.data, modelUsed: res.modelUsed };
