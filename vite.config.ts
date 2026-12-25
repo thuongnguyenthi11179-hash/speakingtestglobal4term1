@@ -106,8 +106,8 @@ function localGeminiProxyPlugin(env: Record<string, string>): Plugin {
           const { GoogleGenAI } = await import('@google/genai');
           const ai = new GoogleGenAI({ apiKey: key });
           const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash-preview-tts',
-            contents: `Say warmly: "${text}"`,
+            model: 'gemini-3.1-flash-tts-preview',
+            contents: text,
             config: {
               responseModalities: ['AUDIO'],
               speechConfig: {
