@@ -36,8 +36,8 @@ function pcm16ToWav(pcmBuffer: Buffer, sampleRate = 24000, channels = 1): Buffer
   header.writeUInt32LE(36 + pcmBuffer.length, 4);
   header.write('WAVE', 8);
   header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16); // PCM chunk size
-  header.writeUInt16LE(1, 20); // PCM format
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
   header.writeUInt16LE(channels, 22);
   header.writeUInt32LE(sampleRate, 24);
   header.writeUInt32LE(byteRate, 28);
@@ -73,21 +73,24 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
     ) as TtsBody;
 
     const text = body.text?.trim();
-    if (!text || text.length > 300) {
+    if (!text || text.length > 260) {
       res.status(400).json({ error: 'Invalid text for TTS' });
       return;
     }
 
-    // "Aoede" is a warm, bright, cheerful female teacher voice ideal for primary school students
     const voiceName = body.voiceName?.trim() || 'Aoede';
     const ai = new GoogleGenAI({ apiKey: serverApiKey });
+    const wordCount = Math.max(1, text.split(/\s+/).length);
+    // Guard against runaway/hallucinated speech (e.g. reading extra instructions)
+    const maxAllowedSec = Math.max(4.5, wordCount * 1.15);
     let lastError = 'TTS failed';
 
     for (const model of TTS_MODELS) {
       try {
         const response = await ai.models.generateContent({
           model,
-          contents: `Read this English sentence aloud warmly, brightly, and clearly like a friendly female primary school English teacher talking to a 9-year-old child. Use cheerful, encouraging, natural intonation. Speak ONLY the exact sentence below:\n\n${text}`,
+          // Concise official Gemini TTS director format: never leaks long instructions!
+          contents: `Say warmly: "${text}"`,
           config: {
             responseModalities: ['AUDIO'],
             speechConfig: {
@@ -107,10 +110,18 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
         const rawBuf = Buffer.from(inlineData.data, 'base64');
         const mime = inlineData.mimeType || 'audio/L16;codec=pcm;rate=24000';
         const isPcm = /pcm|L16/i.test(mime);
-        const outBuf = isPcm ? pcm16ToWav(rawBuf, parseSampleRate(mime)) : rawBuf;
+        const sampleRate = parseSampleRate(mime);
 
+        if (isPcm) {
+          const durationSec = rawBuf.length / (sampleRate * 2);
+          if (durationSec < 0.25 || durationSec > maxAllowedSec) {
+            throw new Error(`Unexpected TTS audio duration: ${durationSec.toFixed(2)}s`);
+          }
+        }
+
+        const outBuf = isPcm ? pcm16ToWav(rawBuf, sampleRate) : rawBuf;
         res.setHeader('Content-Type', isPcm ? 'audio/wav' : mime);
-        res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+        res.setHeader('Cache-Control', 'no-store');
         res.status(200).send(outBuf);
         return;
       } catch (err) {
