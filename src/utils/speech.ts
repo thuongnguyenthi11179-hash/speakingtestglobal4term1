@@ -4,6 +4,12 @@ export { playTimeUpChime } from './soundFx';
 let cachedVoices: SpeechSynthesisVoice[] = [];
 let voicesInitialized = false;
 
+// Friendly AI Neural TTS Audio Cache (text -> blob ObjectURL)
+const aiTtsCache = new Map<string, string>();
+const aiTtsInflight = new Map<string, Promise<string | null>>();
+let activeAiAudio: HTMLAudioElement | null = null;
+let currentSpeakToken = 0;
+
 function loadVoices(): SpeechSynthesisVoice[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
   const list = window.speechSynthesis.getVoices();
@@ -24,17 +30,85 @@ export function initSpeechVoices(): void {
   });
 }
 
-function pickEnglishVoice(): SpeechSynthesisVoice | undefined {
+/**
+ * Picks the warmest, clearest female English teacher voice available in the browser
+ * as an instant offline fallback when AI Neural TTS is unavailable.
+ */
+function pickFriendlyEnglishVoice(): SpeechSynthesisVoice | undefined {
   const voices = loadVoices();
   return (
-    voices.find((v) => v.lang === 'en-US' && /Google|Samantha|Aria|Jenny|Natural/i.test(v.name)) ||
-    voices.find((v) => v.lang === 'en-GB' && /Google|Natural/i.test(v.name)) ||
+    voices.find(
+      (v) =>
+        /en-(GB|US)/i.test(v.lang) &&
+        /Google UK English Female|Google US English|Aria|Jenny|Libby|Sonia|Maisie|Emma|Samantha|Karen/i.test(
+          v.name
+        ) &&
+        !/Male|David|Mark|George|Guy|Ryan/i.test(v.name)
+    ) ||
+    voices.find(
+      (v) => v.lang.startsWith('en') && /Natural|Online|Google|Female/i.test(v.name)
+    ) ||
+    voices.find((v) => v.lang.startsWith('en-GB')) ||
     voices.find((v) => v.lang.startsWith('en-US')) ||
     voices.find((v) => v.lang.startsWith('en'))
   );
 }
 
-export function speakEnglish(
+async function fetchFriendlyAiVoiceUrl(text: string): Promise<string | null> {
+  const key = text.trim();
+  if (!key) return null;
+
+  const cached = aiTtsCache.get(key);
+  if (cached) return cached;
+
+  const inflight = aiTtsInflight.get(key);
+  if (inflight) return inflight;
+
+  const promise = (async (): Promise<string | null> => {
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 7500);
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: key, voiceName: 'Aoede' }),
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeout);
+
+      if (!res.ok) return null;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.startsWith('audio/')) return null;
+
+      const blob = await res.blob();
+      if (blob.size < 100) return null;
+
+      const url = URL.createObjectURL(blob);
+      aiTtsCache.set(key, url);
+      return url;
+    } catch {
+      return null;
+    } finally {
+      aiTtsInflight.delete(key);
+    }
+  })();
+
+  aiTtsInflight.set(key, promise);
+  return promise;
+}
+
+/**
+ * Quietly preloads the friendly AI teacher voice for an upcoming question so
+ * playback feels instantaneous when switching slides.
+ */
+export function preloadFriendlyVoice(text: string): void {
+  if (typeof window === 'undefined') return;
+  const key = text.trim();
+  if (!key || aiTtsCache.has(key) || aiTtsInflight.has(key)) return;
+  void fetchFriendlyAiVoiceUrl(key);
+}
+
+function speakWithBrowserSynthesis(
   text: string,
   options?: { rate?: number; onStart?: () => void; onEnd?: () => void }
 ): void {
@@ -46,11 +120,12 @@ export function speakEnglish(
   initSpeechVoices();
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = 'en-US';
+  const preferredVoice = pickFriendlyEnglishVoice();
+  utterance.lang = preferredVoice?.lang || 'en-GB';
   utterance.rate = options?.rate ?? 0.9;
-  utterance.pitch = 1.04;
+  // Slightly warmer, friendlier pitch for primary students
+  utterance.pitch = 1.08;
 
-  const preferredVoice = pickEnglishVoice();
   if (preferredVoice) {
     utterance.voice = preferredVoice;
   }
@@ -63,9 +138,83 @@ export function speakEnglish(
 }
 
 export function stopSpeaking(): void {
+  currentSpeakToken += 1;
+  if (activeAiAudio) {
+    activeAiAudio.pause();
+    activeAiAudio.currentTime = 0;
+    activeAiAudio = null;
+  }
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     window.speechSynthesis.cancel();
   }
+}
+
+/**
+ * Speaks English text using warm, studio-quality Gemini Neural TTS ("Aoede" female teacher voice)
+ * via /api/tts with local caching, seamlessly falling back to the friendliest browser voice
+ * if offline or unavailable.
+ */
+export function speakEnglish(
+  text: string,
+  options?: { rate?: number; onStart?: () => void; onEnd?: () => void }
+): void {
+  if (typeof window === 'undefined') {
+    options?.onEnd?.();
+    return;
+  }
+
+  stopSpeaking();
+  const myToken = currentSpeakToken;
+  const playbackRate = options?.rate ?? 0.9;
+  const cleanText = text.trim();
+  if (!cleanText) {
+    options?.onEnd?.();
+    return;
+  }
+
+  const playWavUrl = (url: string) => {
+    if (myToken !== currentSpeakToken) return;
+    const audio = new Audio(url);
+    // Keep Gemini's natural pace near 1.0 when user picks 0.9 ("Chuẩn"), slower at 0.75, faster at 1.0
+    audio.playbackRate = playbackRate <= 0.8 ? 0.84 : playbackRate >= 0.98 ? 1.06 : 0.96;
+    activeAiAudio = audio;
+    audio.onplay = () => {
+      if (myToken === currentSpeakToken) options?.onStart?.();
+    };
+    audio.onended = () => {
+      if (activeAiAudio === audio) activeAiAudio = null;
+      if (myToken === currentSpeakToken) options?.onEnd?.();
+    };
+    audio.onerror = () => {
+      if (activeAiAudio === audio) activeAiAudio = null;
+      if (myToken === currentSpeakToken) {
+        speakWithBrowserSynthesis(cleanText, options);
+      }
+    };
+    audio.play().catch(() => {
+      if (myToken === currentSpeakToken) {
+        speakWithBrowserSynthesis(cleanText, options);
+      }
+    });
+  };
+
+  // Instant play if cached
+  const cachedUrl = aiTtsCache.get(cleanText);
+  if (cachedUrl) {
+    playWavUrl(cachedUrl);
+    return;
+  }
+
+  // Indicate active speaking state while fetching friendly AI voice
+  options?.onStart?.();
+  void fetchFriendlyAiVoiceUrl(cleanText).then((url) => {
+    if (myToken !== currentSpeakToken) return;
+    if (url) {
+      playWavUrl(url);
+    } else {
+      speakWithBrowserSynthesis(cleanText, options);
+    }
+  });
 }
 
 function normalizeText(input: string): string {
