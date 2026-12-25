@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import bgSchoolyard from './assets/images/bg_3d_students_schoolyard_1798170324941.jpg';
+import bgSchoolyard from './assets/images/bg_teacher_student_schoolyard.jpg';
 import { QUESTIONS, UNITS, type SpeakingQuestion } from './data/questions';
 import type {
   GeminiModelId,
@@ -311,11 +311,11 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden bg-gradient-to-b from-[#38BDF8] via-[#7DD3FC] to-[#86EFAC]">
-      {/* Full-bleed 3D Students Schoolyard Background */}
+      {/* Full-bleed Teacher & Grade 4 Student Schoolyard Background */}
       {!bgLoadError && (
         <img
           src={bgSchoolyard}
-          alt="Hai học sinh lớp 4 3D đứng hai bên sân trường"
+          alt="Cô giáo và học sinh lớp 4 đứng hai bên sân trường"
           referrerPolicy="no-referrer"
           onError={() => setBgLoadError(true)}
           className="fixed inset-0 w-full h-full object-cover object-bottom pointer-events-none select-none no-print"
