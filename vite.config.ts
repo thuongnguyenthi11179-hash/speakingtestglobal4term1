@@ -107,7 +107,7 @@ function localGeminiProxyPlugin(env: Record<string, string>): Plugin {
           const ai = new GoogleGenAI({ apiKey: key });
           const response = await ai.models.generateContent({
             model: 'gemini-2.5-flash-preview-tts',
-            contents: `Read this English sentence aloud warmly, brightly, and clearly like a friendly female primary school English teacher talking to a 9-year-old child. Use cheerful, encouraging, natural intonation. Speak ONLY the exact sentence below:\n\n${text}`,
+            contents: `Say warmly: "${text}"`,
             config: {
               responseModalities: ['AUDIO'],
               speechConfig: {
