@@ -18,9 +18,9 @@ interface TtsBody {
 }
 
 const TTS_MODELS = [
-  'gemini-2.5-flash-preview-tts',
   'gemini-3.1-flash-tts-preview',
   'gemini-3.8-flash-lite-tts',
+  'gemini-2.5-flash-preview-tts',
 ];
 
 /**
@@ -89,8 +89,8 @@ export default async function handler(req: VercelReq, res: VercelRes): Promise<v
       try {
         const response = await ai.models.generateContent({
           model,
-          // Concise official Gemini TTS director format: never leaks long instructions!
-          contents: `Say warmly: "${text}"`,
+          // Pure text ONLY — zero prefix words so nothing before the question is ever spoken!
+          contents: text,
           config: {
             responseModalities: ['AUDIO'],
             speechConfig: {
