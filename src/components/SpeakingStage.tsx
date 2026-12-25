@@ -33,7 +33,6 @@ import type {
 import {
   evaluateStudentAnswer,
   formatDuration,
-  preloadFriendlyVoice,
   speakEnglish,
   stopSpeaking,
 } from '../utils/speech';
@@ -196,18 +195,12 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
 
     if (autoSpeak) {
       const timer = window.setTimeout(() => {
-        speakEnglish(question.speakQuestion, {
+        speakEnglish(question.question, {
           rate: speechRate,
           onStart: () => setSpeakingType('question'),
           onEnd: () => setSpeakingType('none'),
         });
       }, 220);
-
-      // Quietly preload next question's friendly AI teacher voice for instant playback
-      const nextQuestion = questions[currentIndex + 1];
-      if (nextQuestion) {
-        preloadFriendlyVoice(nextQuestion.speakQuestion);
-      }
 
       return () => {
         window.clearTimeout(timer);
@@ -281,7 +274,7 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
 
   // Handlers
   const handleReplayQuestion = () => {
-    speakEnglish(question.speakQuestion, {
+    speakEnglish(question.question, {
       rate: speechRate,
       onStart: () => setSpeakingType('question'),
       onEnd: () => setSpeakingType('none'),
