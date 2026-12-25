@@ -648,9 +648,9 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
         </div>
       </header>
 
-      {/* MIDDLE ZONE: Central PPT Question Board framed between the 2 3D Students */}
+      {/* MIDDLE ZONE: Central PPT Question Board framed between Teacher (left) and Student (right) */}
       <main className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center my-2">
-        <div className="w-full lg:w-[64%] xl:w-[62%] max-w-[860px] flex-1 min-h-[300px] lg:min-h-0 flex flex-col bg-white border-[5px] border-[#7DD3FC] rounded-[28px] shadow-2xl overflow-hidden">
+        <div className="w-full lg:w-[58%] xl:w-[56%] max-w-[800px] flex-1 min-h-[300px] lg:min-h-0 flex flex-col bg-white border-[5px] border-[#7DD3FC] rounded-[28px] shadow-2xl overflow-hidden">
           {/* Board Interior Header */}
           <div className="px-4 sm:px-5 pt-2 pb-1.5 flex items-center justify-between gap-2 border-b border-slate-100 shrink-0">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#1E40AF] min-w-0 flex-wrap">
