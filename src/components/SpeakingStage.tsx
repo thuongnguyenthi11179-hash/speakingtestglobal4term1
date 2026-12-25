@@ -33,6 +33,7 @@ import type {
 import {
   evaluateStudentAnswer,
   formatDuration,
+  preloadFriendlyVoice,
   speakEnglish,
   stopSpeaking,
 } from '../utils/speech';
@@ -201,6 +202,13 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
           onEnd: () => setSpeakingType('none'),
         });
       }, 220);
+
+      // Quietly preload next question's friendly AI teacher voice for instant playback
+      const nextQuestion = questions[currentIndex + 1];
+      if (nextQuestion) {
+        preloadFriendlyVoice(nextQuestion.speakQuestion);
+      }
+
       return () => {
         window.clearTimeout(timer);
         stopSpeaking();
@@ -785,7 +793,7 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
               <div className="absolute inset-x-3 bottom-2 z-20 bg-sky-50/97 backdrop-blur-sm border-2 border-sky-300 rounded-2xl px-4 py-3 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-sky-700">Câu trả lời mẫu</div>
-                  <div className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">
+                  <div className="text-lg sm:text-2xl font-extrabold text-slate-900 leading-snug">
                     {question.modelAnswer}
                   </div>
                   <div className="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
@@ -915,29 +923,29 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
           </div>
         </div>
 
-        {/* QUESTION BANNER ROW */}
-        <div className="w-full lg:w-[68%] xl:w-[65%] max-w-[900px] mt-2 flex items-center justify-center gap-3 sm:gap-5 shrink-0">
+        {/* QUESTION BANNER ROW (Extra large, crystal-clear font for Grade 4 classroom) */}
+        <div className="w-full lg:w-[68%] xl:w-[65%] max-w-[920px] mt-2 flex items-center justify-center gap-3 sm:gap-5 shrink-0">
           <button
             type="button"
             disabled={currentIndex === 0}
             onClick={() => onChangeIndex(currentIndex - 1)}
             aria-label="Câu trước"
-            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-b from-[#2563EB] to-[#1D4ED8] border-[3px] border-white text-white shadow-lg flex items-center justify-center hover:brightness-110 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-b from-[#2563EB] to-[#1D4ED8] border-[3px] border-white text-white shadow-lg flex items-center justify-center hover:brightness-110 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
-            <ChevronLeft className="w-6 h-6 stroke-[2.6]" />
+            <ChevronLeft className="w-7 h-7 stroke-[2.8]" />
           </button>
 
           <button
             type="button"
             onClick={handleReplayQuestion}
             title="Nhấn để nghe lại câu hỏi"
-            className="flex-1 max-w-[660px] min-h-[50px] sm:min-h-[56px] px-4 sm:px-6 py-1.5 rounded-full bg-[#FFF7DC] border-[3px] border-[#EED278] shadow-md flex flex-col items-center justify-center hover:bg-[#FEF3C7] active:scale-[0.99] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="flex-1 max-w-[740px] min-h-[64px] sm:min-h-[76px] px-5 sm:px-8 py-2.5 sm:py-3 rounded-full bg-[#FFF7DC] border-[3px] border-[#EED278] shadow-md flex flex-col items-center justify-center hover:bg-[#FEF3C7] active:scale-[0.99] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
-            <span className="font-display font-extrabold text-base sm:text-xl text-[#1E3A8A] leading-tight text-center text-balance">
+            <span className="font-display font-extrabold text-2xl sm:text-3xl lg:text-[34px] text-[#1E3A8A] leading-snug tracking-tight text-center text-balance">
               {question.question}
             </span>
             {question.isPersonal && (
-              <span className="text-[11px] font-semibold text-amber-800/80 mt-0.5">
+              <span className="text-xs sm:text-sm font-semibold text-amber-800/85 mt-0.5">
                 Học sinh trả lời theo thông tin của bản thân
               </span>
             )}
@@ -948,9 +956,9 @@ export const SpeakingStage: React.FC<SpeakingStageProps> = ({
             disabled={currentIndex === questions.length - 1}
             onClick={() => onChangeIndex(currentIndex + 1)}
             aria-label="Câu tiếp theo"
-            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-b from-[#2563EB] to-[#1D4ED8] border-[3px] border-white text-white shadow-lg flex items-center justify-center hover:brightness-110 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-b from-[#2563EB] to-[#1D4ED8] border-[3px] border-white text-white shadow-lg flex items-center justify-center hover:brightness-110 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
-            <ChevronRight className="w-6 h-6 stroke-[2.6]" />
+            <ChevronRight className="w-7 h-7 stroke-[2.8]" />
           </button>
         </div>
       </main>
